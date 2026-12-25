@@ -29,36 +29,67 @@ Node.js (v16 or higher)
 npm 
 A WebSocket server (see WebSocket Server section for details)
 
-## Installation
+## Installation & Setup
 
-Clone the Repository:
+Follow these steps to set up and run the project locally.
 
-```git clone https://github.com/anup4747/WebSocketXChess.git```
+### 1. Clone the Repository
 
-```cd client```
+```bash
+git clone https://github.com/anup4747/WebSocketXChess.git
+cd WebSocketXChess
+```
 
-Install Dependencies for frontend:
+### 2. Install Frontend Dependencies
 
-```npm install```
+Navigate to the client directory and install the required dependencies.
 
-```cd client```
+```bash
+cd client
+npm install
+```
 
-Install Dependencies for Websocket:
+### 3. Install Backend Dependencies
 
-```cd server```
+Navigate to the server directory and install the required dependencies.
 
-```npm install```
+```bash
+cd ../server
+npm install
+```
 
-Run the frontend
+## Running the Application
 
-```cd client```
+### 1. Start the Frontend
 
-```npm run dev```
+Open a terminal and run:
 
-Run the websicket
+```bash
+cd client
+npm run dev
+```
 
-```cd server```
+The frontend development server will start. Open the URL displayed in your terminal to access the application.
 
-```npm start```
+### 2. Start the WebSocket Server
 
+Open a separate terminal and run:
 
+```bash
+cd server
+npm start
+```
+
+The WebSocket server will start and handle real-time communication between players.
+
+## Tech Stack
+
+- Frontend: JavaScript, React / Vite (if applicable)
+- Backend: Node.js
+- Real-time Communication: WebSockets
+
+## Contributing
+
+Contributions, issues, and feature requests are welcome.
+
+Feel free to fork the repository and submit a pull request.
