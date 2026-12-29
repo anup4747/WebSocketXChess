@@ -1,7 +1,8 @@
 import "./App.css";
+import React from "react";
+import { Routes, Route, useLocation, Navigate } from "react-router-dom";
+import { AnimatePresence, motion } from "framer-motion";
 import Menu from "./pages/menu";
-import React, { useState, useEffect } from "react";
-import { Routes, Route, useLocation } from "react-router-dom";
 import PlayChess from "./pages/chessPage";
 import InConstuction from "./pages/inConstruction";
 import PageNotFound from "./pages/pageNotFound";
@@ -15,67 +16,46 @@ import { GameModeProvider } from "./context/gameModeContext";
 import { PointsContextProvider } from "./context/pointsContext";
 import { VolumeStateProvider } from "./context/volumeContext";
 import { SocketIOProvider } from "./context/SocketIOContext";
-import { AnimatePresence, motion } from "framer-motion";
-import { BounceLoader } from "react-spinners";
+
+const PageTransition: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <motion.div
+    initial={{ opacity: 0, y: 10 }}
+    animate={{ opacity: 1, y: 0 }}
+    exit={{ opacity: 0, y: -8 }}
+    transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+    className="w-full min-h-screen flex flex-col"
+  >
+    {children}
+  </motion.div>
+);
 
 const AppContent: React.FC = () => {
   const { themeClasses } = useGameThemeContext();
-  const [isLoading, setIsLoading] = useState<boolean>(false);
   const location = useLocation();
 
-  useEffect(() => {
-    setIsLoading(true);
-    const timeout = setTimeout(() => {
-      setIsLoading(false);
-    }, 4000);
-
-    return () => clearTimeout(timeout);
-  }, [location.pathname]);
-
   return (
-    <>
-      {isLoading && (
-        <div
-          className={`fixed inset-0 ${themeClasses} select-none flex items-center justify-center z-50`}
-        >
-          <motion.div
-            className="bg-gradient-to-r from-cyan-400 to-pink-500 bg-clip-text text-5xl sm:text-6xl lg:text-7xl font-bold font-mono mb-2"
-            initial={{ scale: 0.8, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            transition={{ duration: 1.3, ease: "easeOut" }}
-          >
-            <motion.span
-              animate={{ rotate: 360 }}
-              transition={{ duration: 2, repeat: Infinity, ease: "linear" }}
-              className="mr-4 font-bold"
-            >
-              ♘
-            </motion.span>
-            ChessLeague
-            <br />
-            <div className="w-full mt-5 flex items-center justify-center">
-              <BounceLoader size={50} color="#4FD1C5" />
-            </div>
-          </motion.div>
-        </div>
-      )}
+    <main className={`min-h-screen w-full transition-colors duration-200 overflow-x-hidden ${themeClasses}`}>
+      <AnimatePresence mode="wait" initial={false}>
+        <Routes location={location} key={location.pathname}>
+          <Route path="/" element={<PageTransition><Menu /></PageTransition>} />
+          <Route path="/play" element={<PageTransition><PlayChess /></PageTransition>} />
+          <Route path="/rooms" element={<PageTransition><ChessRoomMenu /></PageTransition>} />
+          <Route path="/join/:roomCode" element={<PageTransition><ChessRoomMenu /></PageTransition>} />
+          <Route path="/room/:roomCode" element={<PageTransition><PlayChess /></PageTransition>} />
+          <Route path="/settings" element={<PageTransition><ChessSettingsPage /></PageTransition>} />
+          <Route path="/bot" element={<PageTransition><InConstuction /></PageTransition>} />
 
-      <section
-        className={`flex flex-col items-center justify-center h-screen ${themeClasses}`}
-      >
-        <AnimatePresence mode="wait">
-          <Routes location={location} key={location.pathname}>
-            <Route path="/" element={<Menu />} />
-            <Route path="/playoffline" element={<PlayChess />} />
-            <Route path="/playmulti" element={<PlayChess />} />
-            <Route path="/construction" element={<InConstuction />} />
-            <Route path="/roommenu" element={<ChessRoomMenu />} />
-            <Route path="/setting" element={<ChessSettingsPage />} />
-            <Route path="*" element={<PageNotFound />} />
-          </Routes>
-        </AnimatePresence>
-      </section>
-    </>
+          {/* Friendly redirects from previous URLs */}
+          <Route path="/playoffline" element={<Navigate to="/play" replace />} />
+          <Route path="/playmulti" element={<Navigate to="/rooms" replace />} />
+          <Route path="/roommenu" element={<Navigate to="/rooms" replace />} />
+          <Route path="/setting" element={<Navigate to="/settings" replace />} />
+          <Route path="/construction" element={<Navigate to="/bot" replace />} />
+
+          <Route path="*" element={<PageTransition><PageNotFound /></PageTransition>} />
+        </Routes>
+      </AnimatePresence>
+    </main>
   );
 };
 

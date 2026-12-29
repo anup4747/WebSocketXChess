@@ -1,5 +1,8 @@
+import React from "react";
 import type { ExtendedSquareProps } from "../types/types";
 import { useGameThemeContext } from "../context/themeContext";
+
+const FILES = ["a", "b", "c", "d", "e", "f", "g", "h"];
 
 const Square: React.FC<ExtendedSquareProps> = ({
   row,
@@ -8,59 +11,79 @@ const Square: React.FC<ExtendedSquareProps> = ({
   onClick,
   isValidMove,
   isSelected,
-  className
+  className,
 }) => {
   const isLight = (row + col) % 2 === 0;
-  const isSelectedPiece = isSelected && piece?.type !== null;
-  const {isDark, getHoverClasses} = useGameThemeContext()
+  const { boardThemeConfig } = useGameThemeContext();
 
-  const getHighlightClasses = () => {
-    let classes = "";
-    
-    if (isSelectedPiece) {
-      classes += isDark 
-        ? " border-4 border-blue-400 ring-opacity-60 bg-blue-900 bg-opacity-40" 
-        : " border-4 border-blue-500 ring-opacity-60 bg-blue-200 bg-opacity-60";
-    }
-    
-    if (isValidMove) {
-      classes += isDark 
-        ? " border-4 border-green-400 bg-green-900 bg-opacity-30" 
-        : " border-4 border-green-500 bg-green-200 bg-opacity-50";
-    }
-    
-    return classes;
-  };
-
-  const getSquareColor = () => {
-    if (isDark) {
-      return isLight ? "bg-gray-200" : "bg-gray-700";
-    } else {
-      return isLight ? "bg-amber-100" : "bg-amber-600";
-    }
-  };
-
+  const baseBg = isLight ? boardThemeConfig.lightSquare : boardThemeConfig.darkSquare;
+  const coordColor = isLight ? boardThemeConfig.coordLight : boardThemeConfig.coordDark;
+  const showRank = col === 0;
+  const showFile = row === 7;
+  const isCapture = Boolean(isValidMove && piece);
 
   return (
-    <div
-      className={`w-full aspect-square flex items-center justify-center transition duration-100  ${isValidMove ? "drop-shadow-black opacity-80 highlight-valid-move" : ""} ${getSquareColor()} ${getHoverClasses} ${getHighlightClasses()} ${className || ''}`}
+    <button
+      type="button"
       onClick={() => onClick(row, col)}
+      aria-label={`${FILES[col]}${8 - row}${piece ? ` ${piece.color} ${piece.type}` : ""}`}
+      style={{ backgroundColor: baseBg }}
+      className={`relative w-full aspect-square flex items-center justify-center select-none cursor-pointer transition-[filter] duration-150 hover:brightness-[0.96] focus:outline-none ${className || ""}`}
     >
+      {isSelected && (
+        <span
+          className="absolute inset-0 pointer-events-none transition-opacity duration-150"
+          style={{ backgroundColor: boardThemeConfig.selectedBg }}
+        />
+      )}
+
+      {showRank && (
+        <span
+          style={{ color: coordColor }}
+          className="absolute top-0.5 left-1 text-[10px] sm:text-xs font-bold leading-none pointer-events-none opacity-85"
+        >
+          {8 - row}
+        </span>
+      )}
+
+      {showFile && (
+        <span
+          style={{ color: coordColor }}
+          className="absolute bottom-0.5 right-1 text-[10px] sm:text-xs font-bold leading-none pointer-events-none opacity-85"
+        >
+          {FILES[col]}
+        </span>
+      )}
+
       {piece?.image ? (
         <img
           src={piece.image}
           alt={`${piece.color} ${piece.type}`}
-          className="sm:w-14 md:w-17 lg:w-17 h-auto object-contain"
+          draggable={false}
+          className={`relative z-10 w-[82%] h-[82%] object-contain transition-transform duration-150 pointer-events-none ${
+            isSelected ? "scale-105 -translate-y-0.5 drop-shadow-md" : ""
+          }`}
         />
       ) : piece ? (
-        <span className={`text-sm font-mono font-bold ${
-          isDark ? "text-gray-200" : "text-gray-800"
-        }`}>
-          {`${piece.color} ${piece.type}`}</span>
-      ) : (
-        ""
+        <span className="relative z-10 text-xs font-semibold text-zinc-900">
+          {piece.color} {piece.type}
+        </span>
+      ) : null}
+
+      {isValidMove && !isCapture && (
+        <span
+          style={{ backgroundColor: boardThemeConfig.validDot }}
+          className="absolute z-20 w-[30%] h-[30%] rounded-full pointer-events-none transition-transform duration-150"
+        />
       )}
-    </div>
+
+      {isCapture && (
+        <span
+          style={{ borderColor: boardThemeConfig.captureRing }}
+          className="absolute inset-[6%] z-20 rounded-full border-[4px] sm:border-[5px] pointer-events-none"
+        />
+      )}
+    </button>
   );
 };
 

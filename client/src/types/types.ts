@@ -45,16 +45,40 @@ export interface RoomContextType {
   setGeneratedRoomCode: (code: string) => void;
 }
 
+export type BoardThemeId = "wood" | "green" | "classic";
+
+export type AppearanceMode = "light" | "dark" | "system";
+
+export interface BoardThemeDefinition {
+  id: BoardThemeId;
+  name: string;
+  description: string;
+  lightSquare: string;
+  darkSquare: string;
+  border: string;
+  selectedBg: string;
+  validDot: string;
+  captureRing: string;
+  coordLight: string;
+  coordDark: string;
+}
+
 export interface GameThemeContextType {
   isDark: boolean;
+  appearanceMode: AppearanceMode;
+  setAppearanceMode: (mode: AppearanceMode) => void;
   toggleTheme: () => void;
-  themeClasses?: string;
-  buttonClasses?: string;
-  cardClasses?: string;
-  primaryButtonClasses?: string;
-  inputClasses?: string;
-  getBorder?: string;
-  getHoverClasses?:string
+  boardTheme: BoardThemeId;
+  setBoardTheme: (theme: BoardThemeId) => void;
+  boardThemeConfig: BoardThemeDefinition;
+  themeClasses: string;
+  buttonClasses: string;
+  cardClasses: string;
+  primaryButtonClasses: string;
+  inputClasses: string;
+  getBorder: string;
+  getHoverClasses: string;
+  mutedTextClasses: string;
 }
 
 export interface ControlProps{

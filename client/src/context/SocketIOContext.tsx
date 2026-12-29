@@ -1,5 +1,4 @@
-// src/context/SocketIOContext.tsx
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
 import { io, Socket } from "socket.io-client";
 
 type PlayerColor = "white" | "black";
@@ -20,40 +19,54 @@ interface PlayerJoinedPayload {
   color: PlayerColor;
 }
 
-interface RoomErrorPayload {
+export interface RoomErrorPayload {
   code: "ROOM_NOT_FOUND" | "ROOM_FULL" | "INVALID_REQUEST";
   message: string;
 }
 
-interface ServerToClientEvents  {
-  updateBoard: (data: any) => void;
+interface ServerToClientEvents {
+  updateBoard: (data: unknown) => void;
   playerJoined: (payload: PlayerJoinedPayload) => void;
   roomCreated: (payload: RoomCreatedPayload) => void;
   roomJoined: (payload: RoomJoinedPayload) => void;
   playerLeft: (socketId: string) => void;
   error: (payload: RoomErrorPayload) => void;
-  bothReady: (payload: { roomCode: string; players: Array<{ socketId: string; playerName: string; color: PlayerColor }> }) => void;
-};
+  bothReady: (payload: {
+    roomCode: string;
+    players: Array<{ socketId: string; playerName: string; color: PlayerColor }>;
+  }) => void;
+}
 
-interface ClientToServerEvents  {
-  makeMove: (moveData: any) => void;
+interface ClientToServerEvents {
+  makeMove: (moveData: unknown) => void;
   joinRoom: (payload: { roomCode: string; playerName: string }) => void;
   leaveRoom: (roomCode: string) => void;
   createRoom: (playerName?: string) => void;
-};
+}
 
 interface SocketContextType {
   socket: Socket<ServerToClientEvents, ClientToServerEvents> | null;
-  createRoom: (playerName?: string) => void;
-  joinRoom: (roomCode: string, playerName: string) => void;
+  isConnected: boolean;
+  connectionError: string | null;
+  serverUrl: string;
+  createRoom: (playerName?: string) => boolean;
+  joinRoom: (roomCode: string, playerName: string) => boolean;
   leaveRoom: (roomCode: string) => void;
   sendEvent: <K extends keyof ClientToServerEvents>(
     eventName: K,
     payload: Parameters<ClientToServerEvents[K]>[0]
   ) => void;
-};
+}
 
 const SocketIOContext = createContext<SocketContextType | undefined>(undefined);
+
+const resolveServerUrl = (): string => {
+  const configured = (import.meta.env.VITE_SERVER_URL as string | undefined)?.trim();
+  if (configured && !configured.includes("0.0.0.0")) {
+    return configured.replace(/\/+$/, "");
+  }
+  return `${window.location.protocol}//${window.location.hostname}:3000`;
+};
 
 export const useSocketIO = () => {
   const context = useContext(SocketIOContext);
@@ -64,91 +77,93 @@ export const useSocketIO = () => {
 };
 
 export const SocketIOProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  // socket state for keep changing the socket 
   const [socket, setSocket] = useState<Socket<ServerToClientEvents, ClientToServerEvents> | null>(null);
+  const [isConnected, setIsConnected] = useState(false);
+  const [connectionError, setConnectionError] = useState<string | null>(null);
+  const serverUrl = resolveServerUrl();
 
-  // trigger/capture events from client 
   useEffect(() => {
-    // set your custom ip address wifi or play locally in pc by setting the .env file
-    const serverUrl = (import.meta as any).env?.VITE_SERVER_URL || `${window.location.protocol}//${window.location.hostname}:3000`;
-    // or use
-    // const serverUrl = "http://localhost:3000/"
-    const newSocket = io(serverUrl); 
+    const newSocket = io(serverUrl, {
+      reconnectionAttempts: 5,
+      timeout: 5000,
+    });
     setSocket(newSocket);
-    
+
     newSocket.on("connect", () => {
-      console.log("Socket.IO connected:", newSocket.id);
+      setIsConnected(true);
+      setConnectionError(null);
     });
 
     newSocket.on("disconnect", () => {
-      console.log("Socket.IO disconnected");
+      setIsConnected(false);
     });
 
-    // socket.on("roomCreated", (payload) => {
-    //   console.log("Room created:", payload.roomCode);
-    // });
-
-    newSocket.on("roomJoined", (payload) => {
-      console.log("Joined room:", payload.roomCode, "as", payload.color, payload.players);
-    });
-
-    newSocket.on("playerJoined", (payload) => {
-      console.log("Player joined:", payload.playerName, payload.color);
-    });
-
-    newSocket.on("playerLeft", (socketId) => {
-      console.log("Player left:", socketId);
-    });
-
-    newSocket.on("error", (msg) => {
-      console.warn("Server error:", msg);
-    });
-
-    newSocket.on("updateBoard", (data) => {
-      console.log("Received updateBoard event", data);
+    newSocket.on("connect_error", () => {
+      setIsConnected(false);
+      setConnectionError(`Can't reach the game server at ${serverUrl}.`);
     });
 
     return () => {
       newSocket.disconnect();
     };
-  }, []);
+  }, [serverUrl]);
 
-  // create room function which emits the "createRoom" event to the server to create room 
-  const createRoom = (playerName?: string) => {
-    if (socket && socket.connected) {
-      socket.emit("createRoom", playerName);
-    }
-  };
+  const createRoom = useCallback(
+    (playerName?: string) => {
+      if (socket && socket.connected) {
+        socket.emit("createRoom", playerName);
+        return true;
+      }
+      return false;
+    },
+    [socket]
+  );
 
-  // join room function which emits the "joinRoom" event to the server to join room 
-  const joinRoom = (roomCode: string, playerName: string) => {
-    if (socket && socket.connected) {
-      socket.emit("joinRoom", { roomCode, playerName });
-    }
-  };
+  const joinRoom = useCallback(
+    (roomCode: string, playerName: string) => {
+      if (socket && socket.connected) {
+        socket.emit("joinRoom", { roomCode, playerName });
+        return true;
+      }
+      return false;
+    },
+    [socket]
+  );
 
-  // leave room function which emits the "leaveRoom" event to the server to leave room 
-  const leaveRoom = (roomCode: string) => {
-    if (socket && socket.connected) {
-      socket.emit("leaveRoom", roomCode);
-    }
-  };
+  const leaveRoom = useCallback(
+    (roomCode: string) => {
+      if (socket && socket.connected) {
+        socket.emit("leaveRoom", roomCode);
+      }
+    },
+    [socket]
+  );
 
-  // send event function which emits the event to the server to send event 
-  const sendEvent = <K extends keyof ClientToServerEvents>(
-    eventName: K,
-    payload: Parameters<ClientToServerEvents[K]>[0]
-  ) => {
-    if (socket && socket.connected) {
-      // Spread to satisfy emit's variadic parameter typing
-      (socket.emit as any)(eventName, payload);
-    } else {
-      console.warn("Socket.IO not connected. Cannot send event:", eventName);
-    }
-  };
+  const sendEvent = useCallback(
+    <K extends keyof ClientToServerEvents>(
+      eventName: K,
+      payload: Parameters<ClientToServerEvents[K]>[0]
+    ) => {
+      if (socket && socket.connected) {
+        (socket.emit as (event: string, data: unknown) => void)(eventName, payload);
+      }
+    },
+    [socket]
+  );
 
   return (
-    <SocketIOContext.Provider value={{ socket, createRoom, joinRoom, leaveRoom, sendEvent }}>
+    <SocketIOContext.Provider
+      value={{
+        socket,
+        isConnected,
+        connectionError,
+        serverUrl,
+        createRoom,
+        joinRoom,
+        leaveRoom,
+        sendEvent,
+      }}
+    >
       {children}
     </SocketIOContext.Provider>
   );

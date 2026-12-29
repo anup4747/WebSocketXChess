@@ -1,114 +1,249 @@
 import Square from "./Square";
-import type { Piece } from "../types/types";
+import type { Color, Piece } from "../types/types";
 import React, { useEffect, useState } from "react";
 import { useGameThemeContext } from "../context/themeContext";
 import { useBoardStateContext } from "../context/boardContext";
-import gsap from "gsap";
-import { useGSAP } from "@gsap/react";
-import { calculatePoints } from "../context/pointsContext";
-import { usePoitnsContext } from "../context/pointsContext";
+import { calculatePoints, usePoitnsContext } from "../context/pointsContext";
+import { useVolumeStateContext } from "../context/volumeContext";
+import { playGameSound, preloadGameSounds } from "../utils/soundEffects";
 
-gsap.registerPlugin(useGSAP);
+export interface GameStatus {
+  inCheck: boolean;
+  gameOver: boolean;
+  winner: Color | null;
+}
 
-const Chessboard: React.FC = () => {
-  const { getBorder } = useGameThemeContext();
-  const [validMoves, setValidMoves] = useState<{ row: number; col: number }[]>(
-    []
-  );
+interface ChessboardProps {
+  onStatusChange?: (status: GameStatus) => void;
+}
+
+const Chessboard: React.FC<ChessboardProps> = ({ onStatusChange }) => {
+  const { boardThemeConfig } = useGameThemeContext();
+  const { soundLevel } = useVolumeStateContext();
+  const [validMoves, setValidMoves] = useState<{ row: number; col: number }[]>([]);
+  const [checkedKing, setCheckedKing] = useState<{ row: number; col: number } | null>(null);
   const { setBlackPoints, setWhitePoints } = usePoitnsContext();
   const { board, turn, selected, updateBoard } = useBoardStateContext();
+
+  useEffect(() => {
+    preloadGameSounds();
+  }, []);
 
   useEffect(() => {
     const { whitePoints, blackPoints } = calculatePoints(board);
     setWhitePoints(whitePoints);
     setBlackPoints(blackPoints);
 
-  },[board]);
+    const whiteKing = findKing(board, "white");
+    const blackKing = findKing(board, "black");
+
+    if (!whiteKing || !blackKing) {
+      setCheckedKing(null);
+      onStatusChange?.({
+        inCheck: false,
+        gameOver: true,
+        winner: whiteKing ? "white" : blackKing ? "black" : null,
+      });
+      return;
+    }
+
+    const kingInCheck = isKingInCheck(board, turn);
+    const activeKing = turn === "white" ? whiteKing : blackKing;
+    setCheckedKing(kingInCheck ? activeKing : null);
+
+    if (kingInCheck && !hasAnyLegalEscape(board, turn)) {
+      onStatusChange?.({
+        inCheck: true,
+        gameOver: true,
+        winner: turn === "white" ? "black" : "white",
+      });
+    } else {
+      onStatusChange?.({
+        inCheck: kingInCheck,
+        gameOver: false,
+        winner: null,
+      });
+    }
+  }, [board, turn, setWhitePoints, setBlackPoints, onStatusChange]);
+
+  const selectPieceAt = (row: number, col: number) => {
+    const piece = board[row][col];
+    if (!piece || piece.color !== turn) {
+      setValidMoves([]);
+      updateBoard(board, turn, null);
+      return;
+    }
+    const moves = getPieceMoves(row, col, piece, board);
+    setValidMoves(moves);
+    updateBoard(board, turn, { row, col });
+    playGameSound("tap", soundLevel);
+  };
 
   const handleClick = (row: number, col: number) => {
+    const clickedPiece = board[row][col];
 
     if (!selected) {
-      if (board[row][col]?.color !== turn) {
+      if (clickedPiece?.color !== turn) {
         setValidMoves([]);
         return;
       }
-      let moves: { row: number; col: number }[] = [];
-      if (board[row][col]?.type == "pawn") {
-        // Calculates the valid pawn moves
-        moves = getValidPawnMoves(row, col, board[row][col]!, board);
-      } else if (board[row][col]?.type === "rook") {
-        // Calculate valid rook moves
-        moves = getValidRookMoves(row, col, board[row][col]!, board);
-      } else if (board[row][col]?.type === "knight") {
-        // Calculate valid knight moves
-        moves = getValidKnightMoves(row, col, board[row][col]!, board);
-      } else if (board[row][col]?.type === "bishop") {
-        // Calculate valid knight moves
-        moves = getValidBishopMoves(row, col, board[row][col]!, board);
-      } else if (board[row][col]?.type === "queen") {
-        // Calculate valid knight moves
-        moves = getValidQueenMoves(row, col, board[row][col]!, board);
-      } else if (board[row][col]?.type === "king") {
-        // Calculate valid knight moves
-        moves = getValidKingMoves(row, col, board[row][col]!, board);
-      }
-      setValidMoves(moves);
-      updateBoard(board, turn, { row, col });
-    } else {
-      const isValid = validMoves.some(
-        (move) => move.row === row && move.col === col
-      );
-      if (isValid) {
-        const newBoard = board.map((r) => [...r]);
-        newBoard[row][col] = newBoard[selected.row][selected.col];
-        newBoard[selected.row][selected.col] = null;
-        gsap.to(`.square-${row}-${col}`, {
-          scale: 1.2,
-          duration: 0.3,
-          ease: "power2.out",
-          yoyo: true,
-          repeat: 1,
-        });
-        setValidMoves([]);
-        updateBoard(newBoard, turn === "white" ? "black" : "white", null);
-        
-      } else {
-        setValidMoves([]);
-        updateBoard(board, turn, null);
-      }
+      selectPieceAt(row, col);
+      return;
     }
+
+    // Clicking the same selected piece deselects it
+    if (selected.row === row && selected.col === col) {
+      setValidMoves([]);
+      updateBoard(board, turn, null);
+      return;
+    }
+
+    const isValid = validMoves.some((move) => move.row === row && move.col === col);
+    if (isValid) {
+      const targetPiece = board[row][col];
+      const isCapture = targetPiece !== null;
+      const capturedKing = targetPiece?.type === "king";
+
+      const newBoard = board.map((r) => [...r]);
+      newBoard[row][col] = newBoard[selected.row][selected.col];
+      newBoard[selected.row][selected.col] = null;
+
+      const nextTurn: Color = turn === "white" ? "black" : "white";
+      setValidMoves([]);
+      updateBoard(newBoard, nextTurn, null);
+
+      const opponentInCheck = !capturedKing && isKingInCheck(newBoard, nextTurn);
+      const isCheckmate = opponentInCheck && !hasAnyLegalEscape(newBoard, nextTurn);
+
+      if (capturedKing || isCheckmate) {
+        playGameSound("gameOver", soundLevel);
+      } else if (opponentInCheck) {
+        playGameSound("check", soundLevel);
+      } else if (isCapture) {
+        playGameSound("capture", soundLevel);
+      } else {
+        playGameSound("move", soundLevel);
+      }
+      return;
+    }
+
+    // Friendly switch: let casual players tap another own piece directly
+    if (clickedPiece?.color === turn) {
+      selectPieceAt(row, col);
+      return;
+    }
+
+    setValidMoves([]);
+    updateBoard(board, turn, null);
   };
 
   return (
-    <section className="px-4 md:px-8 sm:px-12">
-      <div className="flex items-center justify-center">
-        <div className={`flex items-center justify-center ${getBorder}`}>
-          <div className="select-none grid grid-cols-8 gap-0 w-full max-w-[650px] sm:w-[90vw] sm:max-w-[600px] md:max-w-[500px] lg:max-w-[510px] ">
-            {board.map((row, r: number) =>
-              row.map((piece, c: number) => (
-                <Square
-                  key={`${r}-${c}`}
-                  row={r}
-                  col={c}
-                  piece={piece}
-                  onClick={handleClick}
-                  selected={selected}
-                  isValidMove={validMoves.some(
-                    (move) => move.row === r && move.col === c
-                  )}
-                  isSelected={selected?.row === r && selected?.col === c}
-                  className={`square-${r}-${c}`}
-                />
-              ))
-            )}
-          </div>
+    <div className="w-full flex items-center justify-center">
+      <div
+        className={`w-full max-w-[min(94vw,calc(100vh-3.5rem),640px)] rounded-xl overflow-hidden border-[5px] sm:border-[6px] shadow-2xl transition-colors duration-200 ${boardThemeConfig.border}`}
+      >
+        <div className="select-none grid grid-cols-8 gap-0 w-full aspect-square">
+          {board.map((row, r: number) =>
+            row.map((piece, c: number) => (
+              <Square
+                key={`${r}-${c}`}
+                row={r}
+                col={c}
+                piece={piece}
+                onClick={handleClick}
+                selected={selected}
+                isValidMove={validMoves.some((move) => move.row === r && move.col === c)}
+                isSelected={selected?.row === r && selected?.col === c}
+                className={`${
+                  checkedKing?.row === r && checkedKing?.col === c
+                    ? "ring-inset ring-4 ring-red-500/85"
+                    : ""
+                } square-${r}-${c}`}
+              />
+            ))
+          )}
         </div>
       </div>
-    </section>
+    </div>
   );
 };
 
-// highlighting the valid pawn path
+const getPieceMoves = (
+  row: number,
+  col: number,
+  piece: Piece,
+  board: (Piece | null)[][]
+): { row: number; col: number }[] => {
+  switch (piece.type) {
+    case "pawn":
+      return getValidPawnMoves(row, col, piece, board);
+    case "rook":
+      return getValidRookMoves(row, col, piece, board);
+    case "knight":
+      return getValidKnightMoves(row, col, piece, board);
+    case "bishop":
+      return getValidBishopMoves(row, col, piece, board);
+    case "queen":
+      return getValidQueenMoves(row, col, piece, board);
+    case "king":
+      return getValidKingMoves(row, col, piece, board);
+    default:
+      return [];
+  }
+};
+
+const findKing = (
+  board: (Piece | null)[][],
+  color: Color
+): { row: number; col: number } | null => {
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      const piece = board[r][c];
+      if (piece?.type === "king" && piece.color === color) {
+        return { row: r, col: c };
+      }
+    }
+  }
+  return null;
+};
+
+const isKingInCheck = (board: (Piece | null)[][], color: Color): boolean => {
+  const king = findKing(board, color);
+  if (!king) return false;
+  const attacker: Color = color === "white" ? "black" : "white";
+
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      const piece = board[r][c];
+      if (!piece || piece.color !== attacker) continue;
+      const moves = getPieceMoves(r, c, piece, board);
+      if (moves.some((m) => m.row === king.row && m.col === king.col)) {
+        return true;
+      }
+    }
+  }
+  return false;
+};
+
+const hasAnyLegalEscape = (board: (Piece | null)[][], color: Color): boolean => {
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      const piece = board[r][c];
+      if (!piece || piece.color !== color) continue;
+      const moves = getPieceMoves(r, c, piece, board);
+      for (const move of moves) {
+        const nextBoard = board.map((row) => [...row]);
+        nextBoard[move.row][move.col] = nextBoard[r][c];
+        nextBoard[r][c] = null;
+        if (!isKingInCheck(nextBoard, color)) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+};
+
 const getValidPawnMoves = (
   row: number,
   col: number,
@@ -116,159 +251,105 @@ const getValidPawnMoves = (
   board: (Piece | null)[][]
 ): { row: number; col: number }[] => {
   const moves: { row: number; col: number }[] = [];
-  const direction = piece.color === "white" ? -1 : 1; // white moves up, black moves down
-  const startRow = piece.color === "white" ? 6 : 1; // starting row for white or black pawns
+  const direction = piece.color === "white" ? -1 : 1;
+  const startRow = piece.color === "white" ? 6 : 1;
+  const nextRow = row + direction;
+
+  if (nextRow < 0 || nextRow >= 8) return moves;
 
   // forward move (1 square)
-  if (board[row + direction]?.[col] === null) {
-    moves.push({ row: row + direction, col });
+  if (board[nextRow][col] === null) {
+    moves.push({ row: nextRow, col });
+    // forward move (2 squares)
+    const twoAhead = row + direction * 2;
+    if (row === startRow && twoAhead >= 0 && twoAhead < 8 && board[twoAhead][col] === null) {
+      moves.push({ row: twoAhead, col });
+    }
   }
 
-  // forward move (2 square)
-  if (
-    row === startRow &&
-    board[row + direction]?.[col] === null &&
-    board[row + direction + direction]?.[col] === null
-  ) {
-    moves.push({ row: row + direction + direction, col });
-  }
-
-  // diagonal moves
-  if (
-    board[row + direction]?.[col - 1]?.color !== piece.color &&
-    board[row + direction]?.[col - 1] !== null
-  ) {
-    moves.push({ row: row + direction, col: col - 1 });
-  }
-
-  if (
-    board[row + direction]?.[col + 1]?.color !== piece.color &&
-    board[row + direction]?.[col + 1] !== null
-  ) {
-    moves.push({ row: row + direction, col: col + 1 });
+  // diagonal captures
+  for (const dc of [-1, 1]) {
+    const targetCol = col + dc;
+    if (targetCol < 0 || targetCol >= 8) continue;
+    const target = board[nextRow][targetCol];
+    if (target !== null && target.color !== piece.color) {
+      moves.push({ row: nextRow, col: targetCol });
+    }
   }
 
   return moves;
 };
-// highlighting the valid rook path
+
+const getSlidingMoves = (
+  row: number,
+  col: number,
+  piece: Piece,
+  board: (Piece | null)[][],
+  directions: Array<[number, number]>
+): { row: number; col: number }[] => {
+  const moves: { row: number; col: number }[] = [];
+  for (const [dr, dc] of directions) {
+    for (let i = 1; i < 8; i++) {
+      const r = row + dr * i;
+      const c = col + dc * i;
+      if (r < 0 || r >= 8 || c < 0 || c >= 8) break;
+      const target = board[r][c];
+      if (target === null) {
+        moves.push({ row: r, col: c });
+      } else {
+        if (target.color !== piece.color) {
+          moves.push({ row: r, col: c });
+        }
+        break;
+      }
+    }
+  }
+  return moves;
+};
+
 const getValidRookMoves = (
   row: number,
   col: number,
   piece: Piece,
   board: (Piece | null)[][]
-): { row: number; col: number }[] => {
-  const moves: { row: number; col: number }[] = [];
+) =>
+  getSlidingMoves(row, col, piece, board, [
+    [0, -1],
+    [0, 1],
+    [-1, 0],
+    [1, 0],
+  ]);
 
-  // Horizontal moves (left)
-  for (let c = col - 1; c >= 0; c--) {
-    if (board[row][c] === null) {
-      moves.push({ row, col: c });
-    } else if (board[row][c]?.color !== piece.color) {
-      moves.push({ row, col: c }); // Capture opponent's piece
-      break;
-    } else {
-      break; // Blocked by same-color piece
-    }
-  }
-
-  // Horizontal moves (right)
-  for (let c = col + 1; c < 8; c++) {
-    if (board[row][c] === null) {
-      moves.push({ row, col: c });
-    } else if (board[row][c]?.color !== piece.color) {
-      moves.push({ row, col: c }); // Capture opponent's piece
-      break;
-    } else {
-      break; // Blocked by same-color piece
-    }
-  }
-
-  // Vertical moves (up)
-  for (let r = row - 1; r >= 0; r--) {
-    if (board[r][col] === null) {
-      moves.push({ row: r, col });
-    } else if (board[r][col]?.color !== piece.color) {
-      moves.push({ row: r, col }); // Capture opponent's piece
-      break;
-    } else {
-      break; // Blocked by same-color piece
-    }
-  }
-
-  // Vertical moves (down)
-  for (let r = row + 1; r < 8; r++) {
-    if (board[r][col] === null) {
-      moves.push({ row: r, col });
-    } else if (board[r][col]?.color !== piece.color) {
-      moves.push({ row: r, col }); // Capture opponent's piece
-      break;
-    } else {
-      break; // Blocked by same-color piece
-    }
-  }
-
-  return moves;
-};
-// highlighting the valid bishop path
 const getValidBishopMoves = (
   row: number,
   col: number,
   piece: Piece,
   board: (Piece | null)[][]
-): { row: number; col: number }[] => {
-  const moves: { row: number; col: number }[] = [];
+) =>
+  getSlidingMoves(row, col, piece, board, [
+    [-1, 1],
+    [-1, -1],
+    [1, 1],
+    [1, -1],
+  ]);
 
-  // (up-right: row decreases, col increases)
-  for (let i = 1; row - i >= 0 && col + i < 8; i++) {
-    if (board[row - i][col + i] === null) {
-      moves.push({ row: row - i, col: col + i });
-    } else if (board[row - i][col + i]?.color !== piece.color) {
-      moves.push({ row: row - i, col: col + i }); // Capture opponent's piece
-      break;
-    } else {
-      break; // Blocked by same-color piece
-    }
-  }
+const getValidQueenMoves = (
+  row: number,
+  col: number,
+  piece: Piece,
+  board: (Piece | null)[][]
+) =>
+  getSlidingMoves(row, col, piece, board, [
+    [0, -1],
+    [0, 1],
+    [-1, 0],
+    [1, 0],
+    [-1, 1],
+    [-1, -1],
+    [1, 1],
+    [1, -1],
+  ]);
 
-  // (up-left: row decreases, col decreases)
-  for (let i = 1; row - i >= 0 && col - i >= 0; i++) {
-    if (board[row - i][col - i] === null) {
-      moves.push({ row: row - i, col: col - i });
-    } else if (board[row - i][col - i]?.color !== piece.color) {
-      moves.push({ row: row - i, col: col - i }); // Capture opponent's piece
-      break;
-    } else {
-      break; // Blocked by same-color piece
-    }
-  }
-
-  // (down-right: row increases, col increases)
-  for (let i = 1; row + i < 8 && col + i < 8; i++) {
-    if (board[row + i][col + i] === null) {
-      moves.push({ row: row + i, col: col + i });
-    } else if (board[row + i][col + i]?.color !== piece.color) {
-      moves.push({ row: row + i, col: col + i }); // Capture opponent's piece
-      break;
-    } else {
-      break; // Blocked by same-color piece
-    }
-  }
-
-  // (down-left: row increases, col decreases)
-  for (let i = 1; row + i < 8 && col - i >= 0; i++) {
-    if (board[row + i][col - i] === null) {
-      moves.push({ row: row + i, col: col - i });
-    } else if (board[row + i][col - i]?.color !== piece.color) {
-      moves.push({ row: row + i, col: col - i }); // Capture opponent's piece
-      break;
-    } else {
-      break; // Blocked by same-color piece
-    }
-  }
-
-  return moves;
-};
-// highlighting the valid knight path
 const getValidKnightMoves = (
   row: number,
   col: number,
@@ -277,34 +358,28 @@ const getValidKnightMoves = (
 ): { row: number; col: number }[] => {
   const moves: { row: number; col: number }[] = [];
   const offsets = [
-    { row: -2, col: -1 }, // Up 2, left 1
-    { row: -2, col: 1 }, // Up 2, right 1
-    { row: 2, col: -1 }, // Down 2, left 1
-    { row: 2, col: 1 }, // Down 2, right 1
-    { row: -1, col: -2 }, // Up 1, left 2
-    { row: -1, col: 2 }, // Up 1, right 2
-    { row: 1, col: -2 }, // Down 1, left 2
-    { row: 1, col: 2 }, // Down 1, right 2
+    [-2, -1],
+    [-2, 1],
+    [2, -1],
+    [2, 1],
+    [-1, -2],
+    [-1, 2],
+    [1, -2],
+    [1, 2],
   ];
-
-  // Check each possible L-shaped move
-  for (const offset of offsets) {
-    const newRow = row + offset.row;
-    const newCol = col + offset.col;
-    // Check if the move is within board bounds
+  for (const [dr, dc] of offsets) {
+    const newRow = row + dr;
+    const newCol = col + dc;
     if (newRow >= 0 && newRow < 8 && newCol >= 0 && newCol < 8) {
-      // Allow move if square is empty or has an opponent's piece
-      if (
-        board[newRow][newCol] === null ||
-        board[newRow][newCol]?.color !== piece.color
-      ) {
+      const target = board[newRow][newCol];
+      if (target === null || target.color !== piece.color) {
         moves.push({ row: newRow, col: newCol });
       }
     }
   }
   return moves;
 };
-// highlighting the valid king path
+
 const getValidKingMoves = (
   row: number,
   col: number,
@@ -312,139 +387,27 @@ const getValidKingMoves = (
   board: (Piece | null)[][]
 ): { row: number; col: number }[] => {
   const moves: { row: number; col: number }[] = [];
-
   const offsets = [
-    { row: -1, col: 0 }, // Up
-    { row: 1, col: 0 }, // Down
-    { row: 0, col: -1 }, // Left
-    { row: 0, col: 1 }, // Right
-    { row: -1, col: -1 }, // Up-left
-    { row: -1, col: 1 }, // Up-right
-    { row: 1, col: -1 }, // Down-left
-    { row: 1, col: 1 }, // Down-right
+    [-1, 0],
+    [1, 0],
+    [0, -1],
+    [0, 1],
+    [-1, -1],
+    [-1, 1],
+    [1, -1],
+    [1, 1],
   ];
-
-  for (const offset of offsets) {
-    const newRow = row + offset.row;
-    const newCol = col + offset.col;
-    // Check if the move is within board bounds
+  for (const [dr, dc] of offsets) {
+    const newRow = row + dr;
+    const newCol = col + dc;
     if (newRow >= 0 && newRow < 8 && newCol >= 0 && newCol < 8) {
-      // Allow move if square is empty or has an opponent's piece
-      if (
-        board[newRow][newCol] === null ||
-        board[newRow][newCol]?.color !== piece.color
-      ) {
+      const target = board[newRow][newCol];
+      if (target === null || target.color !== piece.color) {
         moves.push({ row: newRow, col: newCol });
       }
     }
   }
-
   return moves;
 };
-// highlighting the valid queen path
-const getValidQueenMoves = (
-  row: number,
-  col: number,
-  piece: Piece,
-  board: (Piece | null)[][]
-): { row: number; col: number }[] => {
-  const moves: { row: number; col: number }[] = [];
-  // Horizontal moves (left)
-  for (let c = col - 1; c >= 0; c--) {
-    if (board[row][c] === null) {
-      moves.push({ row, col: c });
-    } else if (board[row][c]?.color !== piece.color) {
-      moves.push({ row, col: c }); // Capture opponent's piece
-      break;
-    } else {
-      break; // Blocked by same-color piece
-    }
-  }
 
-  // Horizontal moves (right)
-  for (let c = col + 1; c < 8; c++) {
-    if (board[row][c] === null) {
-      moves.push({ row, col: c });
-    } else if (board[row][c]?.color !== piece.color) {
-      moves.push({ row, col: c }); // Capture opponent's piece
-      break;
-    } else {
-      break; // Blocked by same-color piece
-    }
-  }
-
-  // Vertical moves (up)
-  for (let r = row - 1; r >= 0; r--) {
-    if (board[r][col] === null) {
-      moves.push({ row: r, col });
-    } else if (board[r][col]?.color !== piece.color) {
-      moves.push({ row: r, col }); // Capture opponent's piece
-      break;
-    } else {
-      break; // Blocked by same-color piece
-    }
-  }
-
-  // Vertical moves (down)
-  for (let r = row + 1; r < 8; r++) {
-    if (board[r][col] === null) {
-      moves.push({ row: r, col });
-    } else if (board[r][col]?.color !== piece.color) {
-      moves.push({ row: r, col }); // Capture opponent's piece
-      break;
-    } else {
-      break; // Blocked by same-color piece
-    }
-  }
-
-  // (up-right: row decreases, col increases)
-  for (let i = 1; row - i >= 0 && col + i < 8; i++) {
-    if (board[row - i][col + i] === null) {
-      moves.push({ row: row - i, col: col + i });
-    } else if (board[row - i][col + i]?.color !== piece.color) {
-      moves.push({ row: row - i, col: col + i }); // Capture opponent's piece
-      break;
-    } else {
-      break; // Blocked by same-color piece
-    }
-  }
-
-  // (up-left: row decreases, col decreases)
-  for (let i = 1; row - i >= 0 && col - i >= 0; i++) {
-    if (board[row - i][col - i] === null) {
-      moves.push({ row: row - i, col: col - i });
-    } else if (board[row - i][col - i]?.color !== piece.color) {
-      moves.push({ row: row - i, col: col - i }); // Capture opponent's piece
-      break;
-    } else {
-      break; // Blocked by same-color piece
-    }
-  }
-
-  // (down-right: row increases, col increases)
-  for (let i = 1; row + i < 8 && col + i < 8; i++) {
-    if (board[row + i][col + i] === null) {
-      moves.push({ row: row + i, col: col + i });
-    } else if (board[row + i][col + i]?.color !== piece.color) {
-      moves.push({ row: row + i, col: col + i }); // Capture opponent's piece
-      break;
-    } else {
-      break; // Blocked by same-color piece
-    }
-  }
-
-  // (down-left: row increases, col decreases)
-  for (let i = 1; row + i < 8 && col - i >= 0; i++) {
-    if (board[row + i][col - i] === null) {
-      moves.push({ row: row + i, col: col - i });
-    } else if (board[row + i][col - i]?.color !== piece.color) {
-      moves.push({ row: row + i, col: col - i }); // Capture opponent's piece
-      break;
-    } else {
-      break; // Blocked by same-color piece
-    }
-  }
-
-  return moves;
-};
 export default Chessboard;
