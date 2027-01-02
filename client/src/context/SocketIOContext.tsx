@@ -19,13 +19,24 @@ interface PlayerJoinedPayload {
   color: PlayerColor;
 }
 
+interface MakeMovePayload {
+  roomCode: string;
+  board: (import("../types/types").Piece | null)[][];
+  turn: PlayerColor;
+  selected: { row: number; col: number } | null;
+}
+
 export interface RoomErrorPayload {
   code: "ROOM_NOT_FOUND" | "ROOM_FULL" | "INVALID_REQUEST";
   message: string;
 }
 
 interface ServerToClientEvents {
-  updateBoard: (data: unknown) => void;
+  updateBoard: (data: {
+    board: (import("../types/types").Piece | null)[][];
+    turn: PlayerColor;
+    selected: { row: number; col: number } | null;
+  }) => void;
   playerJoined: (payload: PlayerJoinedPayload) => void;
   roomCreated: (payload: RoomCreatedPayload) => void;
   roomJoined: (payload: RoomJoinedPayload) => void;
@@ -38,7 +49,7 @@ interface ServerToClientEvents {
 }
 
 interface ClientToServerEvents {
-  makeMove: (moveData: unknown) => void;
+  makeMove: (moveData: MakeMovePayload) => void;
   joinRoom: (payload: { roomCode: string; playerName: string }) => void;
   leaveRoom: (roomCode: string) => void;
   createRoom: (playerName?: string) => void;

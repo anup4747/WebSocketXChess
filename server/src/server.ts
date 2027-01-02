@@ -4,6 +4,7 @@ import { createServer } from "http";
 import { Server, Socket } from "socket.io";
 import {
   JoinRoomPayload,
+  MakeMovePayload,
   PlayerColor,
   PlayerJoinedPayload,
   RoomCreatedPayload,
@@ -117,6 +118,20 @@ io.on("connection", (socket: Socket) => {
     }
     socket.leave(roomCode);
     socket.to(roomCode).emit("playerLeft", socket.id);
+  });
+
+  socket.on("makeMove", (data: MakeMovePayload) => {
+    if (!data?.roomCode || !Array.isArray(data.board)) return;
+    const roomPlayers = rooms.get(data.roomCode);
+    const player = roomPlayers?.find((roomPlayer) => roomPlayer.socketId === socket.id);
+    if (!player) return;
+    const movingColor: PlayerColor = data.turn === "black" ? "white" : "black";
+    if (player.color !== movingColor) return;
+    socket.to(data.roomCode).emit("updateBoard", {
+      board: data.board,
+      turn: data.turn,
+      selected: data.selected,
+    });
   });
 
   socket.on("createRoom", (playerName?: string) => {

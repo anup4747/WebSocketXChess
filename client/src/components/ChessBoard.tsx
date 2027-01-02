@@ -6,6 +6,9 @@ import { useBoardStateContext } from "../context/boardContext";
 import { calculatePoints, usePoitnsContext } from "../context/pointsContext";
 import { useVolumeStateContext } from "../context/volumeContext";
 import { playGameSound, preloadGameSounds } from "../utils/soundEffects";
+import { useGameModeContext } from "../context/gameModeContext";
+import { useRoomContext } from "../context/roomContext";
+import { useSocketIO } from "../context/SocketIOContext";
 
 export interface GameStatus {
   inCheck: boolean;
@@ -24,6 +27,23 @@ const Chessboard: React.FC<ChessboardProps> = ({ onStatusChange }) => {
   const [checkedKing, setCheckedKing] = useState<{ row: number; col: number } | null>(null);
   const { setBlackPoints, setWhitePoints } = usePoitnsContext();
   const { board, turn, selected, updateBoard } = useBoardStateContext();
+  const { gameMode } = useGameModeContext();
+  const { playerColor, generatedRoomCode } = useRoomContext();
+  const { sendEvent } = useSocketIO();
+  const isFlipped = gameMode === "multi" && playerColor === "black";
+  const displayedBoard = isFlipped
+    ? board.map((row) => [...row].reverse()).reverse()
+    : board;
+
+  const sendMove = (newBoard: (Piece | null)[][], nextTurn: Color) => {
+    if (gameMode !== "multi" || !generatedRoomCode) return;
+    sendEvent("makeMove", {
+      roomCode: generatedRoomCode,
+      board: newBoard,
+      turn: nextTurn,
+      selected: null,
+    });
+  };
 
   useEffect(() => {
     preloadGameSounds();
@@ -67,6 +87,7 @@ const Chessboard: React.FC<ChessboardProps> = ({ onStatusChange }) => {
   }, [board, turn, setWhitePoints, setBlackPoints, onStatusChange]);
 
   const selectPieceAt = (row: number, col: number) => {
+    if (gameMode === "multi" && (!playerColor || turn !== playerColor)) return;
     const piece = board[row][col];
     if (!piece || piece.color !== turn) {
       setValidMoves([]);
@@ -80,6 +101,10 @@ const Chessboard: React.FC<ChessboardProps> = ({ onStatusChange }) => {
   };
 
   const handleClick = (row: number, col: number) => {
+    if (gameMode === "multi" && (!playerColor || turn !== playerColor)) {
+      setValidMoves([]);
+      return;
+    }
     const clickedPiece = board[row][col];
 
     if (!selected) {
@@ -111,6 +136,7 @@ const Chessboard: React.FC<ChessboardProps> = ({ onStatusChange }) => {
       const nextTurn: Color = turn === "white" ? "black" : "white";
       setValidMoves([]);
       updateBoard(newBoard, nextTurn, null);
+      sendMove(newBoard, nextTurn);
 
       const opponentInCheck = !capturedKing && isKingInCheck(newBoard, nextTurn);
       const isCheckmate = opponentInCheck && !hasAnyLegalEscape(newBoard, nextTurn);
@@ -143,24 +169,28 @@ const Chessboard: React.FC<ChessboardProps> = ({ onStatusChange }) => {
         className={`w-full max-w-[min(94vw,calc(100vh-3.5rem),640px)] rounded-xl overflow-hidden border-[5px] sm:border-[6px] shadow-2xl transition-colors duration-200 ${boardThemeConfig.border}`}
       >
         <div className="select-none grid grid-cols-8 gap-0 w-full aspect-square">
-          {board.map((row, r: number) =>
-            row.map((piece, c: number) => (
+          {displayedBoard.map((row, r: number) =>
+            row.map((piece, c: number) => {
+              const boardRow = isFlipped ? board.length - 1 - r : r;
+              const boardCol = isFlipped ? row.length - 1 - c : c;
+              return (
               <Square
-                key={`${r}-${c}`}
-                row={r}
-                col={c}
+                key={`${boardRow}-${boardCol}`}
+                row={boardRow}
+                col={boardCol}
                 piece={piece}
                 onClick={handleClick}
                 selected={selected}
-                isValidMove={validMoves.some((move) => move.row === r && move.col === c)}
-                isSelected={selected?.row === r && selected?.col === c}
+                isValidMove={validMoves.some((move) => move.row === boardRow && move.col === boardCol)}
+                isSelected={selected?.row === boardRow && selected?.col === boardCol}
                 className={`${
-                  checkedKing?.row === r && checkedKing?.col === c
+                  checkedKing?.row === boardRow && checkedKing?.col === boardCol
                     ? "ring-inset ring-4 ring-red-500/85"
                     : ""
-                } square-${r}-${c}`}
+                } square-${boardRow}-${boardCol}`}
               />
-            ))
+              );
+            })
           )}
         </div>
       </div>

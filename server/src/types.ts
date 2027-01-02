@@ -30,4 +30,11 @@ export interface RoomErrorPayload {
   message: string;
 }
 
+export interface MakeMovePayload {
+  roomCode: string;
+  board: unknown[][];
+  turn: PlayerColor;
+  selected: { row: number; col: number } | null;
+}
+
 

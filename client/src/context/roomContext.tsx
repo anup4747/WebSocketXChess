@@ -12,6 +12,7 @@ interface RoomContextType {
   isWaitingForServer: boolean;
   isConnected: boolean;
   connectionError: string | null;
+  playerColor: "white" | "black" | null;
   createRoom: (playerName: string) => boolean;
   joinRoom: (code: string, playerName: string) => boolean;
   leaveRoom: () => void;
@@ -38,6 +39,7 @@ export const RoomProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [generatedRoomCode, setGeneratedRoomCode] = useState("");
   const [roomError, setRoomError] = useState<string | null>(null);
   const [isWaitingForServer, setIsWaitingForServer] = useState(false);
+  const [playerColor, setPlayerColor] = useState<"white" | "black" | null>(null);
   const navigate = useNavigate();
   const { setPlayer1Name, setPlayer2Name } = usePlayerNameContext();
   const { setGameMode } = useGameModeContext();
@@ -61,6 +63,7 @@ export const RoomProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setGeneratedRoomCode(payload.roomCode);
       setRoomError(null);
       setIsWaitingForServer(false);
+      if (payload.color) setPlayerColor(payload.color);
       if (payload.players && payload.players.length) {
         const white = payload.players.find((p) => p.color === "white");
         const black = payload.players.find((p) => p.color === "black");
@@ -85,6 +88,16 @@ export const RoomProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const handlePlayerLeft = () => {
       setGeneratedRoomCode("");
       setIsWaitingForServer(false);
+      setPlayerColor(null);
+      navigate("/", { replace: true });
+    };
+
+    const handleDisconnect = () => {
+      if (generatedRoomCode) {
+        setGeneratedRoomCode("");
+        setPlayerColor(null);
+        navigate("/", { replace: true });
+      }
     };
 
     const handleError = (message: { message: string }) => {
@@ -97,6 +110,7 @@ export const RoomProvider: React.FC<{ children: React.ReactNode }> = ({ children
     socket.on("bothReady", handleBothReady);
     socket.on("playerLeft", handlePlayerLeft);
     socket.on("error", handleError);
+    socket.on("disconnect", handleDisconnect);
 
     return () => {
       socket.off("roomCreated", handleRoomCreated);
@@ -104,8 +118,9 @@ export const RoomProvider: React.FC<{ children: React.ReactNode }> = ({ children
       socket.off("bothReady", handleBothReady);
       socket.off("playerLeft", handlePlayerLeft);
       socket.off("error", handleError);
+      socket.off("disconnect", handleDisconnect);
     };
-  }, [socket, navigate, setPlayer1Name, setPlayer2Name, setGameMode]);
+  }, [socket, navigate, setPlayer1Name, setPlayer2Name, setGameMode, generatedRoomCode]);
 
   const createRoom = useCallback(
     (playerName: string) => {
@@ -152,6 +167,7 @@ export const RoomProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (generatedRoomCode) {
       leaveRoomEmit(generatedRoomCode);
       setGeneratedRoomCode("");
+      setPlayerColor(null);
     }
     setIsWaitingForServer(false);
     setRoomError(null);
@@ -161,6 +177,7 @@ export const RoomProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setGeneratedRoomCode("");
     setIsWaitingForServer(false);
     setRoomError(null);
+    setPlayerColor(null);
   }, []);
 
   return (
@@ -173,6 +190,7 @@ export const RoomProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isWaitingForServer,
         isConnected,
         connectionError,
+        playerColor,
         createRoom,
         joinRoom,
         leaveRoom,

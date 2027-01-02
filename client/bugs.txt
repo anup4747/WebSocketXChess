@@ -1,0 +1,6 @@
+problems 
+
+also when there turn of the player and it playes it, the play of player on the board not updates
+when we join the room there is same color pieces are provided to both players (both player got white pieces to play )
+
+Also when player exits or looses it connection to game then other player is still in the room it not gets exit from it and gets back to home page

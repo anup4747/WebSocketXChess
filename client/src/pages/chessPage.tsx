@@ -24,6 +24,7 @@ import { usePlayerNameContext } from "../context/playerName";
 import { usePoitnsContext } from "../context/pointsContext";
 import { useVolumeStateContext } from "../context/volumeContext";
 import { playGameSound } from "../utils/soundEffects";
+import { useRoomContext } from "../context/roomContext";
 
 const PlayChess: React.FC = () => {
   const { isDark, toggleTheme, cardClasses, buttonClasses, mutedTextClasses } =
@@ -34,6 +35,7 @@ const PlayChess: React.FC = () => {
     usePlayerNameContext();
   const { blackPoints, whitePoints } = usePoitnsContext();
   const { soundLevel, setSoundLevel } = useVolumeStateContext();
+  const { leaveRoom, resetRoom } = useRoomContext();
 
   const location = useLocation();
   const { roomCode } = useParams<{ roomCode?: string }>();
@@ -95,6 +97,13 @@ const PlayChess: React.FC = () => {
     }
   };
 
+  const handleLeaveRoom = () => {
+    if (roomCode) {
+      leaveRoom();
+      resetRoom();
+    }
+  };
+
   return (
     <div className="min-h-screen w-full flex items-center justify-center px-3 sm:px-6 lg:px-8 py-4 lg:py-6">
       <div className="w-full max-w-[1060px] flex flex-col lg:flex-row items-center lg:items-stretch justify-center gap-5 lg:gap-7">
@@ -110,7 +119,7 @@ const PlayChess: React.FC = () => {
             className={`rounded-2xl border px-3.5 py-2.5 flex items-center justify-between gap-2 shadow-sm ${cardClasses}`}
           >
             <div className="flex items-center gap-2 min-w-0">
-              <Link to="/">
+              <Link to="/" onClick={handleLeaveRoom}>
                 <button
                   type="button"
                   className={`p-2 rounded-xl border transition-colors cursor-pointer ${buttonClasses}`}
